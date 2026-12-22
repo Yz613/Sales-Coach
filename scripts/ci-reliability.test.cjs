@@ -17,6 +17,37 @@ test("audit retries registry outages but never treats an unavailable audit as su
   assert.equal(calls, 3);
 });
 
+test("a major-downgrade advisory is logged and does not block, a forward fix still does", async () => {
+  const versions = { "@opennextjs/cloudflare": "^1.20.13", next: "^15.5.29" };
+  const downgrade = {
+    status: 1,
+    stdout: JSON.stringify({
+      metadata: { vulnerabilities: { moderate: 1, high: 0, critical: 0 } },
+      vulnerabilities: {
+        terser: { severity: "moderate", fixAvailable: { name: "@opennextjs/cloudflare", version: "0.2.1", isSemVerMajor: true } },
+      },
+    }),
+  };
+  const notes = [];
+  assert.equal(await audit({
+    run: () => downgrade,
+    directVersions: versions,
+    console: { log() {}, warn: message => notes.push(message), error() {} },
+  }), 0);
+  assert.match(notes.join(" "), /terser/);
+
+  const upgrade = {
+    status: 1,
+    stdout: JSON.stringify({
+      metadata: { vulnerabilities: { high: 1, moderate: 0, critical: 0 } },
+      vulnerabilities: {
+        next: { severity: "high", fixAvailable: { name: "next", version: "16.0.0", isSemVerMajor: true } },
+      },
+    }),
+  };
+  assert.equal(await audit({ run: () => upgrade, directVersions: versions, console: quiet }), 1);
+});
+
 test("real advisories, invalid lockfiles, and malformed audit output block immediately", async () => {
   for (const result of [
     { status: 1, stdout: JSON.stringify({ metadata: { vulnerabilities: { moderate: 1, high: 0, critical: 0 } }, vulnerabilities: { example: { severity: "moderate" } } }) },
